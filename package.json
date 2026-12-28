@@ -1,0 +1,26 @@
+{
+  "name": "local-file-helper",
+  "productName": "Local File Helper",
+  "version": "0.1.0",
+  "description": "Ask about the files in one folder. The AI runs on your own computer and asks before every change.",
+  "author": "Dylan Lim (https://github.com/DylanLim20)",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.dylanlim.localfilehelper",
+    "productName": "Local File Helper",
+    "files": ["src/**", "ui/**", "assets/icon.png", "LICENSE", "!node_modules/**"],
+    "win": { "target": [{ "target": "portable", "arch": ["x64"] }], "icon": "assets/icon.png" },
+    "portable": { "artifactName": "LocalFileHelper.exe" }
+  }
+}
