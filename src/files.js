@@ -36,7 +36,8 @@ function tooWide(folder) {
 }
 
 class Files {
-  constructor(folder) {
+  constructor(folder, { mostFiles = MAX_LOOK } = {}) {
+    this.mostFiles = mostFiles;
     this.root = fs.realpathSync.native(folder);
     if (!fs.statSync(this.root).isDirectory()) refuse('That is not a folder.');
     if (tooWide(this.root)) refuse('That folder is too wide.');
@@ -165,12 +166,13 @@ class Files {
     if (!fs.statSync(from).isDirectory()) { yield { full: from, folder: false }; return; }
     const queue = [from];
     let files = 0;
+    this.cut = false;                 // true when there was more than it could look at
     while (queue.length) {
       const dir = queue.shift();
       let list;
       try { list = this.entries(dir); } catch (_) { continue; }      // a folder Windows keeps closed
       for (const e of list) {
-        if (files >= MAX_LOOK || Date.now() > end) return;
+        if (files >= this.mostFiles || Date.now() > end) { this.cut = true; return; }
         const full = path.join(dir, e.name), folder = e.isDirectory();
         if (folder) queue.push(full); else files++;
         yield { full, folder };
@@ -194,7 +196,8 @@ class Files {
       }
       if (hits.length >= MAX_HITS) return hits.slice(0, MAX_HITS).join('\n') + '\n… there may be more';
     }
-    return hits.join('\n') || this.matching(want, where) || 'Nothing found.';
+    const part = this.cut ? `\n(only the first ${this.mostFiles} files were looked at; try a folder inside this one)` : '';
+    return (hits.join('\n') || this.matching(want, where) || 'Nothing found.') + part;
   }
 
   // every line that shares words with a sentence, best first

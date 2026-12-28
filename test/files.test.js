@@ -90,6 +90,11 @@ test('the best files for a question come along, long ones only in part', () => {
   assert.ok(near.length < 2000 && !near.includes('line 700'));
   assert.equal(f.nearby('the KEY in .env'), '');
 });
+test('it says so when a folder is too big to search whole', () => {
+  const { root } = setup();
+  assert.match(new Files(root, { mostFiles: 2 }).search('zebra'), /^Nothing found\.\n\(only the first 2 files/);
+  assert.equal(new Files(root).search('zebra'), 'Nothing found.');
+});
 test('long files come in parts', () => {
   const { root, f } = setup();
   fs.writeFileSync(path.join(root, 'long.txt'), 'a'.repeat(7000) + 'THE END');
