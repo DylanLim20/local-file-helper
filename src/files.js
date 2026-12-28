@@ -80,86 +80,6 @@ class Files {
     return rows.length ? rows.join('\n') : 'This folder is empty.';
   }
 
-  // every line that shares words with a sentence, best first
-  rank(sentence, folder, ms = 1500) {
-    const words = [...new Set(String(sentence).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].filter((w) => (w.length > 2 || /[^\x00-\x7f]/.test(w)) && !SMALL.has(w)).slice(0, 12);
-    if (!words.length) return [];
-    const tests = words.map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w}`, 'iu'));
-    const score = (t) => tests.reduce((n, r) => n + (r.test(t) ? 1 : 0), 0);
-    const found = [], queue = [this.place(folder)], end = Date.now() + ms;
-    while (queue.length && Date.now() < end) {
-      const dir = queue.shift();
-      let list;
-      try { list = this.entries(dir); } catch (_) { continue; }
-      for (const e of list) {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) { queue.push(full); continue; }
-        if (Date.now() > end) break;
-        const inName = score(this.name(full).replace(/[_-]+/g, ' '));
-        let lines = [];
-        try { lines = this.text(full).plain.split('\n'); } catch (_) { /* a picture, or too big */ }
-        if (inName) found.push({ score: inName, full, line: 0, text: '' });
-        lines.forEach((l, i) => { const n = score(l); if (n) found.push({ score: n + inName, full, line: i + 1, text: l.trim().slice(0, 200) }); });
-      }
-    }
-    return found.sort((a, b) => b.score - a.score);
-  }
-
-  matching(sentence, folder, most = 12) {
-    return this.rank(sentence, folder).slice(0, most).map((x) => (x.line ? `${this.name(x.full)}:${x.line}: ${x.text}` : `${this.name(x.full)}  (name)`)).join('\n');
-  }
-
-  // the two files that fit a question best: a short one whole, a long one around the lines that match
-  nearby(sentence, files = 2, most = 1800) {
-    const best = this.rank(sentence), chosen = [...new Set(best.map((x) => x.full))].slice(0, files);
-    return chosen.map((full) => {
-      let plain;
-      try { plain = this.text(full).plain; } catch (_) { return ''; }
-      if (plain.length > most) {
-        const lines = plain.split('\n'), keep = new Set([0]);
-        for (const x of best.filter((b) => b.full === full && b.line).slice(0, 8)) for (let i = Math.max(0, x.line - 3); i < Math.min(lines.length, x.line + 3); i++) keep.add(i);
-        plain = [...keep].sort((a, b) => a - b).map((i, n, all) => (n && all[n - 1] !== i - 1 ? '…\n' : '') + lines[i]).join('\n').slice(0, most) + '\n… (the file is longer)';
-      }
-      return `--- ${this.name(full)}\n${plain.trim()}`;
-    }).filter(Boolean).join('\n');
-  }
-
-  // the first names in the folder and the folders inside it, so the AI knows what there is
-  names(most = 80) {
-    const out = [], queue = [this.root];
-    while (queue.length && out.length < most) {
-      const dir = queue.shift();
-      let list;
-      try { list = this.entries(dir); } catch (_) { continue; }
-      for (const e of list) {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) queue.push(full); else if (out.push(this.name(full)) >= most) break;
-      }
-    }
-    return out.join('\n') + (out.length >= most ? '\n(and more; use list_files)' : '');
-  }
-
-  // the words of a text file, with its line endings remembered
-  text(full) {
-    const s = fs.statSync(full);
-    if (s.isDirectory()) refuse('That is a folder, not a file.');
-    if (s.size > BIGGEST) refuse(`That file is too big (${size(s.size)}).`);
-    const raw = fs.readFileSync(full);
-    if (raw.includes(0)) refuse('That is not a text file.');
-    const words = raw.toString('utf8');
-    if (words.includes('\ufffd') && !raw.includes(Buffer.from('\ufffd'))) refuse('That file uses letters this app cannot keep safe.');
-    return { words, plain: words.replace(/^\ufeff/, '').replace(/\r\n/g, '\n'), bom: words.startsWith('\ufeff'), crlf: /\r\n/.test(words) };
-  }
-
-  read(file, part = 1) {
-    const full = this.place(file);
-    const { plain } = this.text(full);
-    if (!plain) return 'This file is empty.';
-    const parts = Math.ceil(plain.length / PAGE), n = Math.min(parts, Math.max(1, Math.floor(Number(part)) || 1));
-    const piece = plain.slice((n - 1) * PAGE, n * PAGE);
-    return parts === 1 ? piece : `[part ${n} of ${parts}]\n${piece}`;
-  }
-
   // every file and folder under a place, or just the one file
   *walk(where, end = Infinity) {
     const from = this.place(where);
@@ -269,34 +189,6 @@ class Files {
     const parts = Math.ceil(plain.length / PAGE), n = Math.min(parts, Math.max(1, Math.floor(Number(part)) || 1));
     const piece = plain.slice((n - 1) * PAGE, n * PAGE);
     return parts === 1 ? piece : `[part ${n} of ${parts}]\n${piece}`;
-  }
-
-  search(words, folder) {
-    const want = String(words || '').trim().toLowerCase();
-    if (!want) refuse('Search for what?');
-    const hits = [], queue = [this.place(folder)];
-    let looked = 0;
-    while (queue.length && hits.length < MAX_HITS && looked < MAX_LOOK) {
-      const dir = queue.shift();
-      let list;
-      try { list = this.entries(dir); } catch (_) { continue; }
-      for (const e of list) {
-        const full = path.join(dir, e.name);
-        if (e.name.toLowerCase().includes(want)) hits.push(`${this.name(full)}${e.isDirectory() ? '/' : ''}  (name)`);
-        if (e.isDirectory()) { queue.push(full); continue; }
-        if (++looked > MAX_LOOK) break;
-        let plain;
-        try { plain = this.text(full).plain; } catch (_) { continue; }
-        const lines = plain.split('\n');
-        for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
-          const at = lines[i].toLowerCase().indexOf(want);
-          if (at >= 0) hits.push(`${this.name(full)}:${i + 1}: ${lines[i].slice(Math.max(0, at - 60), at + 140).trim()}`);
-        }
-        if (hits.length >= MAX_HITS) break;
-      }
-    }
-    if (!hits.length) return this.matching(want, folder, 12) || 'Nothing found.';
-    return hits.slice(0, MAX_HITS).join('\n') + (hits.length >= MAX_HITS ? '\n… there may be more' : '');
   }
 
   // ---------------------------------------------------------------- changes: prepared here, shown to you, then applied

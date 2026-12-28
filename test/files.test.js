@@ -143,3 +143,9 @@ test('the difference shows what goes and what comes', () => {
   assert.deepEqual(diff('a\nb\nc\nd\ne\nf', 'a\nb\nc\nX\ne\nf'), [['…', ''], [' ', 'b'], [' ', 'c'], ['-', 'd'], ['+', 'X'], [' ', 'e'], [' ', 'f']]);
   assert.deepEqual(diff('', 'new'), [['+', 'new']]);
 });
+test('no function in the program is written twice (the second would silently win)', () => {
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'src'))) {
+    const names = [...fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').matchAll(/^ {2}(?:async )?\*?([a-zA-Z]+)\(.*\) \{/gm)].map((m) => m[1]).filter((n) => !['if', 'for', 'while', 'switch'].includes(n));
+    assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], f);
+  }
+});
